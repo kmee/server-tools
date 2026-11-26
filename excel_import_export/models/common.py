@@ -308,24 +308,45 @@ def pos2idx(pos):
     return (int(row) - 1, col_num - 1)
 
 
-def _get_cell_value(cell, field_type=False):
-    """If Odoo's field type is known, convert to valid string for import,
-    if not know, just get value  as is"""
-    value = False
+def _parse_text_date(value, field_type, date_format):
+    """Convert a date typed as text (e.g. 25/12/2025) to the ISO string
+    expected by the import. Text that does not match the format is kept."""
+    text = value.strip()
+    for time_format in (" %H:%M:%S", " %H:%M", ""):
+        try:
+            parsed = dt.strptime(text, date_format + time_format)
+        except ValueError:
+            continue
+        if field_type == "date":
+            return parsed.strftime("%Y-%m-%d")
+        return parsed.strftime("%Y-%m-%d %H:%M:%S")
+    return value
+
+
+def _get_date_cell_value(cell, field_type, date_format=False):
     datemode = 0  # From book.datemode, but we fix it for simplicity
+    if hasattr(cell, "ctype") and cell.ctype == xlrd.XL_CELL_DATE:
+        time_tuple = xlrd.xldate_as_tuple(cell.value, datemode)
+        value = dt(*time_tuple)
+    else:
+        value = cell.value
+
+    if isinstance(value, dt | date):
+        if field_type == "date":
+            return value.strftime("%Y-%m-%d")
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if date_format and isinstance(value, str):
+        return _parse_text_date(value, field_type, date_format)
+    return value
+
+
+def _get_cell_value(cell, field_type=False, date_format=False):
+    """If Odoo's field type is known, convert to valid string for import,
+    if not know, just get value  as is. Dates typed as text are read with
+    date_format (e.g. the user's language format) when given."""
+    value = False
     if field_type in ("date", "datetime"):
-        if hasattr(cell, "ctype") and cell.ctype == xlrd.XL_CELL_DATE:
-            time_tuple = xlrd.xldate_as_tuple(cell.value, datemode)
-            value = dt(*time_tuple)
-        else:
-            value = cell.value
-
-        if isinstance(value, dt | date):
-            if field_type == "date":
-                value = value.strftime("%Y-%m-%d")
-            else:
-                value = value.strftime("%Y-%m-%d %H:%M:%S")
-
+        value = _get_date_cell_value(cell, field_type, date_format)
     elif field_type in ["integer", "float"]:
         value_str = str(cell.value).strip().replace(",", "")
         if len(value_str) == 0:
