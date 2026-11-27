@@ -142,6 +142,10 @@ class XLSXImport(models.AbstractModel):
         return next_empty_row
 
     @api.model
+    def _get_date_format(self):
+        return self.env["res.lang"]._lang_get(self.env.lang or "en_US").date_format
+
+    @api.model
     def _get_line_vals(self, st, worksheet, model, line_field, is_xlsx=False):
         """Get values of this field from excel sheet"""
         vals = {}
@@ -162,7 +166,11 @@ class XLSXImport(models.AbstractModel):
                         cell_value = st.cell(row=idx + 1, column=col + 1)
                     else:  # Handle xlrd cells
                         cell_value = st.cell(idx, col)
-                    value = co._get_cell_value(cell_value, field_type=field_type)
+                    value = co._get_cell_value(
+                        cell_value,
+                        field_type=field_type,
+                        date_format=self._get_date_format(),
+                    )
                     eval_context = self.get_eval_context(model=model, value=value)
                     if key_eval_cond:
                         value = safe_eval(key_eval_cond, eval_context)
@@ -206,10 +214,14 @@ class XLSXImport(models.AbstractModel):
                     row, col = co.pos2idx(rc)
                     if is_xlsx:  # openpyxl
                         # openpyxl uses 1-based indexing
-                        cell_value = st.cell(row=row + 1, column=col + 1).value
+                        cell_value = st.cell(row=row + 1, column=col + 1)
                     else:  # xlrd
                         cell_value = st.cell(row, col)
-                    value = co._get_cell_value(cell_value, field_type=field_type)
+                    value = co._get_cell_value(
+                        cell_value,
+                        field_type=field_type,
+                        date_format=self._get_date_format(),
+                    )
                 except Exception:
                     value = False
                 eval_context = self.get_eval_context(model=model, value=value)
@@ -249,7 +261,7 @@ class XLSXImport(models.AbstractModel):
             out_st.write(0, 0, "id")
             out_st.write(1, 0, xml_id)
             header_fields = ["id"]
-            is_xlsx = self._is_xlsx_file()
+            is_xlsx = self._is_xlsx_file(decoded_data)
             wb = self._load_workbook(decoded_data, is_xlsx)
             # Process on all worksheets
             self._process_worksheet(
@@ -279,10 +291,15 @@ class XLSXImport(models.AbstractModel):
             or "{}.{}".format("__excel_import_export__", uuid.uuid4())
         )
 
-    def _is_xlsx_file(self):
-        if xlrd and parse_version(xlrd.__VERSION__) < parse_version("2.0"):
+    def _is_xlsx_file(self, content):
+        if not content:
             return False
-        return True
+        # Check for Zip signature (PK..). Used by .xlsx, .xlsm
+        if content[:4] == b"\x50\x4b\x03\x04":
+            if xlrd and parse_version(xlrd.__VERSION__) < parse_version("2.0"):
+                return False
+            return True
+        return False
 
     def _load_workbook(self, decoded_data, is_xlsx):
         if not is_xlsx:
