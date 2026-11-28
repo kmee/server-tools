@@ -2,6 +2,8 @@
 # © 2018 Pieter Paulussen <pieter_paulussen@me.com>
 # © 2021 Stefan Rijnhart <stefan@opener.amsterdam>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
+from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
 from odoo.addons.base.models.res_users import name_boolean_group
@@ -10,6 +12,12 @@ from .common import AuditLogRuleCommon
 
 
 class AuditlogCommon:
+    """Base case with basic log creation tests"""
+
+    # Ensure that test cases that inherit from this class run the methods
+    # that it provides.
+    allow_inherited_tests_method = True
+
     def test_LogCreation(self):
         """First test, caching some data."""
         self.groups_rule.subscribe()
@@ -272,6 +280,7 @@ class AuditlogCommon:
         )
 
 
+@tagged("-at_install", "post_install")
 class TestAuditlogFull(AuditLogRuleCommon, AuditlogCommon):
     @classmethod
     def setUpClass(cls):
@@ -290,6 +299,7 @@ class TestAuditlogFull(AuditLogRuleCommon, AuditlogCommon):
         )
 
 
+@tagged("-at_install", "post_install")
 class TestAuditlogExportData(AuditLogRuleCommon):
     @classmethod
     def setUpClass(cls):
@@ -321,6 +331,7 @@ class TestAuditlogExportData(AuditLogRuleCommon):
         self.assertIsInstance(domain[0][2], list)
 
 
+@tagged("-at_install", "post_install")
 class TestAuditlogFast(AuditLogRuleCommon, AuditlogCommon):
     @classmethod
     def setUpClass(cls):
@@ -339,6 +350,7 @@ class TestAuditlogFast(AuditLogRuleCommon, AuditlogCommon):
         )
 
 
+@tagged("-at_install", "post_install")
 class TestFieldRemoval(AuditLogRuleCommon):
     @classmethod
     def setUpClass(cls):
@@ -382,13 +394,15 @@ class TestFieldRemoval(AuditLogRuleCommon):
             }
         )
 
-        cls.auditlog_rule.subscribe()
+    def setUp(self):
+        super().setUp()
+        self.auditlog_rule.subscribe()
         # Trigger log creation
-        rec = cls.env["x_test.model"].create({"x_test_field": "test value"})
+        rec = self.env["x_test.model"].create({"x_test_field": "test value"})
         rec.write({"x_test_field": "test value 2"})
 
-        cls.logs = cls.env["auditlog.log"].search(
-            [("res_id", "=", rec.id), ("model_id", "=", cls.test_model.id)]
+        self.logs = self.env["auditlog.log"].search(
+            [("res_id", "=", rec.id), ("model_id", "=", self.test_model.id)]
         )
 
     def assert_values(self):
@@ -412,13 +426,20 @@ class TestFieldRemoval(AuditLogRuleCommon):
         self.assert_values()
 
         # Remove the field
-        self.test_field.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        with mute_logger("odoo.api"):  # Mute 'Too many iterations for flushing fields'
+            self.test_field.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
         self.assert_values()
         # The field should not be linked
         self.assertFalse(self.logs.mapped("line_ids.field_id"))
 
         # Remove the model
-        self.test_model.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
+        with mute_logger(
+            # 'Too many iterations for flushing fields'
+            "odoo.api",
+            # 'The following fields were force-deleted .* x_name',
+            "odoo.addons.base.models.ir_model",
+        ):
+            self.test_model.with_context(**{MODULE_UNINSTALL_FLAG: True}).unlink()
         self.assert_values()
 
         # The model should not be linked
@@ -427,6 +448,7 @@ class TestFieldRemoval(AuditLogRuleCommon):
         self.assertFalse(self.auditlog_rule.model_id)
 
 
+@tagged("-at_install", "post_install")
 class TestAuditlogFullCaptureRecord(AuditLogRuleCommon, AuditlogCommon):
     @classmethod
     def setUpClass(cls):
@@ -446,6 +468,7 @@ class TestAuditlogFullCaptureRecord(AuditLogRuleCommon, AuditlogCommon):
         )
 
 
+@tagged("-at_install", "post_install")
 class AuditLogRuleTestForUserFields(AuditLogRuleCommon):
     @classmethod
     def setUpClass(cls):
@@ -506,14 +529,16 @@ class AuditLogRuleTestForUserFields(AuditLogRuleCommon):
         # Updating users_to_exclude_ids
         cls.auditlog_rule.users_to_exclude_ids = [[4, cls.users_to_exclude_ids]]
 
-        # Subscribe auditlog.rule
-        cls.auditlog_rule.subscribe()
-
         cls.auditlog_log = cls.env["auditlog.log"]
 
-        # Creating new res.partner
-        cls.testpartner1 = (
-            cls.env["res.partner"]
+    def setUp(self):
+        super().setUp()
+        # Subscribe auditlog.rule
+        self.auditlog_rule.subscribe()
+
+        # Creating new partners to trigger log creation (or not)
+        self.testpartner1 = (
+            self.env["res.partner"]
             .with_context(tracking_disable=True)
             .create(
                 {
@@ -524,10 +549,10 @@ class AuditLogRuleTestForUserFields(AuditLogRuleCommon):
         )
 
         # Creating new res.partner from excluded user
-        cls.testpartner2 = (
-            cls.env["res.partner"]
+        self.testpartner2 = (
+            self.env["res.partner"]
             .with_context(tracking_disable=True)
-            .with_user(cls.user.id)
+            .with_user(self.user.id)
             .create(
                 {
                     "name": "testpartner2",
@@ -628,6 +653,7 @@ class AuditLogRuleTestForUserFields(AuditLogRuleCommon):
         self.assertTrue(delete_log_record)
 
 
+@tagged("-at_install", "post_install")
 class AuditLogRuleTestForUserModel(AuditLogRuleCommon):
     @classmethod
     def setUpClass(cls):
@@ -663,8 +689,11 @@ class AuditLogRuleTestForUserModel(AuditLogRuleCommon):
         cls.group = cls.env.ref("auditlog.group_auditlog_manager")
 
         cls.auditlog_log = cls.env["auditlog.log"]
+
+    def setUp(self):
+        super().setUp()
         # Subscribe auditlog.rule
-        cls.auditlog_rule.subscribe()
+        self.auditlog_rule.subscribe()
 
     def test_01_AuditlogFull_field_group_write_log(self):
         """Change group and check successfully created log"""
@@ -701,6 +730,7 @@ class AuditLogRuleTestForUserModel(AuditLogRuleCommon):
         self.assertTrue(write_log_record)
 
 
+@tagged("-at_install", "post_install")
 class AuditlogFast_excluded_fields(AuditLogRuleCommon):
     @classmethod
     def setUpClass(cls):
@@ -733,9 +763,6 @@ class AuditlogFast_excluded_fields(AuditLogRuleCommon):
         # Updating phone in fields_to_exclude_ids
         cls.auditlog_rule.fields_to_exclude_ids = [[4, cls.fields_to_exclude_ids]]
 
-        # Subscribe auditlog.rule
-        cls.auditlog_rule.subscribe()
-
         cls.auditlog_log = cls.env["auditlog.log"]
 
         # Creating new res.partner
@@ -749,6 +776,11 @@ class AuditlogFast_excluded_fields(AuditLogRuleCommon):
                 }
             )
         )
+
+    def setUp(self):
+        super().setUp()
+        # Subscribe auditlog.rule
+        self.auditlog_rule.subscribe()
 
     def test_01_AuditlogFast_field_exclude_write_log(self):
         # Checking fields_to_exclude_ids
@@ -767,3 +799,95 @@ class AuditlogFast_excluded_fields(AuditLogRuleCommon):
                 ]
             )
         )
+
+
+@tagged("-at_install", "post_install")
+class AuditlogFullInheritsCreate(AuditLogRuleCommon):
+    """A full rule on an ``_inherits`` model must survive the create.
+
+    On those models Odoo can return the values list built by the ORM instead
+    of a recordset, while ``create_full`` needs a recordset to read the new
+    values and to write the log.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.user_model_id = cls.env["ir.model"].search([("model", "=", "res.users")]).id
+        cls.auditlog_rule = cls.create_rule(
+            {
+                "name": "testrule users create full",
+                "model_id": cls.user_model_id,
+                "log_create": True,
+                "log_type": "full",
+            }
+        )
+
+    def test_01_AuditlogFull_inherits_create_log(self):
+        self.auditlog_rule.subscribe()
+        user = (
+            self.env["res.users"]
+            .with_context(no_reset_password=True, tracking_disable=True)
+            .create({"name": "Inherits User", "login": "inherits_user"})
+        )
+        create_log = self.env["auditlog.log"].search(
+            [
+                ("model_id", "=", self.user_model_id),
+                ("method", "=", "create"),
+                ("res_id", "=", user.id),
+            ]
+        )
+        self.assertTrue(create_log)
+
+
+@tagged("-at_install", "post_install")
+class AuditlogFullExcludedFields(AuditLogRuleCommon):
+    """A full rule must not read the fields it excludes.
+
+    ``full`` rules read every stored field of the record to snapshot the old
+    and new values. A field the rule excludes does not need that read, and
+    some fields cannot be converted to a read value at all (many2one holding
+    a non-record object), which made the whole write fail.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.contact_model_id = (
+            cls.env["ir.model"].search([("model", "=", "res.partner")]).id
+        )
+        cls.phone_field = cls.env["ir.model.fields"].search(
+            [("model", "=", "res.partner"), ("name", "=", "phone")]
+        )
+        cls.auditlog_rule = cls.create_rule(
+            {
+                "name": "testrule partner full with excluded fields",
+                "model_id": cls.contact_model_id,
+                "log_create": True,
+                "log_write": True,
+                "log_type": "full",
+                "fields_to_exclude_ids": [(4, cls.phone_field.id)],
+            }
+        )
+
+    def test_01_get_auditlog_fields_honours_fields_to_exclude(self):
+        fields = self.env["auditlog.rule"].get_auditlog_fields(self.env["res.partner"])
+        self.assertNotIn("phone", fields)
+        self.assertIn("name", fields)
+
+    def test_02_AuditlogFull_excluded_field_write_log(self):
+        self.auditlog_rule.subscribe()
+        partner = (
+            self.env["res.partner"]
+            .with_context(tracking_disable=True)
+            .create({"name": "excluded fields partner", "phone": "123"})
+        )
+        partner.with_context(tracking_disable=True).write({"phone": "1234567890"})
+        write_logs = self.env["auditlog.log"].search(
+            [
+                ("model_id", "=", self.contact_model_id),
+                ("method", "=", "write"),
+                ("res_id", "=", partner.id),
+            ]
+        )
+        self.assertNotIn("phone", write_logs.line_ids.field_id.mapped("name"))
