@@ -15,6 +15,7 @@ from openpyxl import Workbook
 
 from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase
+from odoo.tools import mute_logger
 
 from odoo.addons.excel_import_export.models import common as co
 
@@ -90,7 +91,7 @@ class TestCsvFromExcel(TransactionCase):
 
     def test_quoting_disabled_with_delimiter_in_data(self):
         content = _xls([["a,b", "c"]])
-        with self.assertRaises(ValidationError):
+        with mute_logger("odoo.tools.translate"), self.assertRaises(ValidationError):
             co.csv_from_excel(content, ",", False)
 
     def test_quoting_disabled(self):
@@ -314,7 +315,7 @@ class TestXlsxImportDates(TransactionCase):
     def test_import_errors_are_raised(self):
         # A currency without name can not be created
         content = _xlsx([["", "Z$"], [], ["25/12/2025", 1.5]])
-        with self.assertRaises(ValidationError):
+        with mute_logger("odoo.sql_db"), self.assertRaises(ValidationError):
             self._import(content)
 
     def test_template_validations(self):
